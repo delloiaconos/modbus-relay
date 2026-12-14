@@ -5,6 +5,19 @@ read a block of data from the device and caches the result. Multiple clients
 can read the cached block concurrently without waiting for the device to
 respond to each request.
 
+## How the relay works
+
+```mermaid
+flowchart TB
+    device["Slow device<br/>CLIENT_HOST:CLIENT_PORT"]
+    subgraph Relay
+        client["Polling client"] -->|Publishes complete blocks| cache[("Shared register cache")]
+        server["Modbus TCP server<br/>SERVER_HOST:SERVER_PORT"] -->|Reads| cache
+    end
+    client -->|Polls over one connection| device
+    readers["Multiple Modbus clients"] -->|Read requests| server
+```
+
 ## Modbus TCP server
 
 The Linux server uses libmodbus and POSIX threads. Install the build

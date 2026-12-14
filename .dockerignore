@@ -1,0 +1,5 @@
+*
+!modbus-relay-server/
+modbus-relay-server/*
+!modbus-relay-server/Makefile
+!modbus-relay-server/server.c

@@ -35,6 +35,30 @@ return exception 01 (Illegal Function) and leave the block unchanged.
 
 Run `make test` in the server directory to run the TCP tests with Python 3.
 
+## Docker
+
+Build the image from the repository root and publish the server on localhost.
+
+```sh
+docker build -t modbus-realy-server:local .
+docker run --rm -p 127.0.0.1:502:502 modbus-realy-server:local
+```
+
+The Ubuntu 22.04 LTS image accepts these environment variables at startup.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `HOST` | `0.0.0.0` | Bind address inside the container |
+| `PORT` | `502` | TCP port inside the container |
+| `SIZE` | `1024` | Number of 16-bit registers |
+
+When changing `PORT`, match the container port in the publish option.
+For example, to serve 2048 registers on port 1502, run
+
+```sh
+docker run --rm -p 127.0.0.1:1502:1502 -e PORT=1502 -e SIZE=2048 modbus-realy-server:local
+```
+
 ## Author
 
 Salvatore Dello Iacono

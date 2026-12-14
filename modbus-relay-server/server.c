@@ -217,15 +217,33 @@ static int number(const char *s, int limit)
     return value <= (unsigned long)limit ? (int)value : -1;
 }
 
+static const char *setting(const char *name, const char *fallback)
+{
+    const char *value = getenv(name);
+    return value && *value ? value : fallback;
+}
+
 int main(int argc, char **argv)
 {
-    const char *host = "127.0.0.1", *port = "1502";
-    int count = 1024;
-    static struct upstream device = { .host = "", .port = "502", .interval_ms = 1000 };
+    const char *host = setting("SERVER_HOST", "127.0.0.1");
+    const char *port = setting("SERVER_PORT", "1502");
+    const char *size = setting("SERVER_SIZE", "1024");
+    const char *client_size = setting("CLIENT_SIZE", NULL);
+    static struct upstream device;
+    device.host = setting("CLIENT_HOST", "");
+    device.port = setting("CLIENT_PORT", "502");
+    device.base = number(setting("CLIENT_BASEADDR", "0"), 65535);
+    device.interval_ms = number(setting("CLIENT_INTERVAL_MS", "1000"), 86400000);
     enum { CLIENT_HOST = 256, CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS };
     static const struct option options[] = {
+        {"server-host", required_argument, NULL, 'H'},
+        {"SERVER_HOST", required_argument, NULL, 'H'},
         {"host", required_argument, NULL, 'H'},
+        {"server-port", required_argument, NULL, 'p'},
+        {"SERVER_PORT", required_argument, NULL, 'p'},
         {"port", required_argument, NULL, 'p'},
+        {"server-size", required_argument, NULL, 's'},
+        {"SERVER_SIZE", required_argument, NULL, 's'},
         {"size", required_argument, NULL, 's'},
         {"client-host", required_argument, NULL, CLIENT_HOST},
         {"CLIENT_HOST", required_argument, NULL, CLIENT_HOST},
@@ -245,31 +263,29 @@ int main(int argc, char **argv)
         switch (opt) {
         case 'H': host = optarg; break;
         case 'p': port = optarg; break;
-        case 's': count = number(optarg, 65536); break;
+        case 's': size = optarg; break;
         case CLIENT_HOST: device.host = optarg; break;
         case CLIENT_PORT: device.port = optarg; break;
         case CLIENT_BASEADDR: device.base = number(optarg, 65535); break;
-        case CLIENT_SIZE:
-            device.size = number(optarg, 65536);
-            if (device.size < 1)
-                goto usage;
-            break;
+        case CLIENT_SIZE: client_size = optarg; break;
         case CLIENT_INTERVAL_MS: device.interval_ms = number(optarg, 86400000); break;
         default: goto usage;
         }
     }
-    if (!device.size)
-        device.size = count;
+    int count = number(size, 65536);
+    device.size = client_size ? number(client_size, 65536) : count;
     if (optind != argc || !*host || number(port, 65535) < 1 || count < 1 ||
         number(device.port, 65535) < 1 || device.base < 0 || device.interval_ms < 1 ||
-        device.size > count || device.base + device.size > 65536) {
+        device.size < 1 || device.size > count || device.base + device.size > 65536) {
 usage:
         fprintf(opt == 'h' ? stdout : stderr,
-                "Usage: %s [-H|--host HOST] [-p|--port 1..65535] "
-                "[-s|--size 1..65536]\n"
+                "Usage: %s [-H|--server-host HOST] [-p|--server-port 1..65535] "
+                "[-s|--server-size 1..65536]\n"
                 "  [--client-host HOST] [--client-port 502] [--client-baseaddr 0]\n"
                 "  [--client-size SIZE] [--client-interval-ms 1000]\n"
                 "Polling requires a client host. Client size defaults to server size.\n"
+                "Environment: SERVER_HOST, SERVER_PORT, SERVER_SIZE, CLIENT_HOST,\n"
+                "  CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS\n"
                 "Defaults: 127.0.0.1, port 1502, 1024 registers\n", argv[0]);
         return opt == 'h' ? 0 : 2;
     }

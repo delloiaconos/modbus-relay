@@ -19,12 +19,18 @@ Build and run the server from the repository root.
 ```sh
 cd modbus-relay-server
 make
-./modbus-realy-server --host 127.0.0.1 --port 1502 --size 1024
+./modbus-realy-server --server-host 127.0.0.1 --server-port 1502 --server-size 1024
 ```
 
-The example shows the defaults. `--host` sets the local bind address,
-`--port` accepts 1–65535, and `--size` sets the number of 16-bit registers
+The example shows the defaults. `--server-host` sets the local bind address,
+`--server-port` accepts 1–65535, and `--server-size` sets the number of 16-bit registers
 (1–65536). With the defaults, register addresses run from 0 to 1023.
+
+The server reads `SERVER_HOST`, `SERVER_PORT`, `SERVER_SIZE` and the
+`CLIENT_` environment variables below both on Linux and in Docker.
+Command-line arguments override environment variables. Uppercase options
+such as `--SERVER_HOST` and `--CLIENT_HOST` also work. For existing Docker
+deployments, rename `HOST`, `PORT` and `SIZE` to their `SERVER_` equivalents.
 
 Each connection has a dedicated worker thread and libmodbus context.
 Up to 256 clients can read the same block using function 03 (holding
@@ -41,7 +47,7 @@ Set `--client-host` to enable polling. This example reads holding registers
 0–199. Addresses are zero-based.
 
 ```sh
-./modbus-realy-server --size 200 --client-host 192.0.2.10 --client-port 502 \
+./modbus-realy-server --server-size 200 --client-host 192.0.2.10 --client-port 502 \
   --client-baseaddr 400 --client-size 200 --client-interval-ms 2000
 ```
 
@@ -53,8 +59,7 @@ Set `--client-host` to enable polling. This example reads holding registers
 | `--client-size` | `CLIENT_SIZE` | Server size |
 | `--client-interval-ms` | `CLIENT_INTERVAL_MS` | 1000 ms |
 
-Uppercase CLI aliases such as `--CLIENT_HOST` also work. The device block
-must fit in the local server and end at or before address 65535. The interval
+The device block must fit in the local server and end at or before address 65535. The interval
 accepts 1–86400000 ms and measures time between poll starts. Polls never overlap.
 
 One worker reuses a single TCP connection and reads up to 125 registers per
@@ -72,19 +77,20 @@ docker build -t modbus-realy-server:local .
 docker run --rm -p 127.0.0.1:502:502 modbus-realy-server:local
 ```
 
-The Ubuntu 22.04 LTS image accepts these environment variables at startup.
+The Ubuntu 22.04 LTS image uses the following server defaults and accepts all
+`CLIENT_` settings listed above.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `HOST` | `0.0.0.0` | Bind address inside the container |
-| `PORT` | `502` | TCP port inside the container |
-| `SIZE` | `1024` | Number of 16-bit registers |
+| `SERVER_HOST` | `0.0.0.0` | Bind address inside the container |
+| `SERVER_PORT` | `502` | TCP port inside the container |
+| `SERVER_SIZE` | `1024` | Number of 16-bit registers |
 
-When changing `PORT`, match the container port in the publish option.
+When changing `SERVER_PORT`, match the container port in the publish option.
 For example, to serve 2048 registers on port 1502, run
 
 ```sh
-docker run --rm -p 127.0.0.1:1502:1502 -e PORT=1502 -e SIZE=2048 modbus-realy-server:local
+docker run --rm -p 127.0.0.1:1502:1502 -e SERVER_PORT=1502 -e SERVER_SIZE=2048 modbus-realy-server:local
 ```
 
 ## Author

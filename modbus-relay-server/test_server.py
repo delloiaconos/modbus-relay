@@ -1,3 +1,4 @@
+import os
 import socket
 from pathlib import Path
 import struct
@@ -6,6 +7,8 @@ import time
 import unittest
 
 SERVER = "./modbus-realy-server"
+ENV = {key: val for key, val in os.environ.items()
+       if not key.startswith(("SERVER_", "CLIENT_"))}
 
 
 def frame(tx, pdu):
@@ -27,13 +30,20 @@ def receive(sock, size):
 
 
 class ServerCase(unittest.TestCase):
-    def start(self, *options):
+    def start(self, *options, settings=None):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.address = probe.getsockname()
-        self.process = subprocess.Popen(
-            [SERVER, "--host", self.address[0], "--port", str(self.address[1]),
-             "--size", "130", *options], stderr=subprocess.PIPE)
+        env = ENV.copy()
+        args = [SERVER]
+        if settings is None:
+            args.extend(["--server-host", self.address[0], "--server-port",
+                         str(self.address[1]), "--server-size", "130"])
+        else:
+            env.update(SERVER_HOST=self.address[0], SERVER_PORT=str(self.address[1]),
+                       SERVER_SIZE="130")
+            env.update(settings)
+        self.process = subprocess.Popen([*args, *options], env=env, stderr=subprocess.PIPE)
         self.addCleanup(self.stop)
         self.assertIn(b"Listening", self.process.stderr.readline())
 
@@ -101,11 +111,18 @@ class PollingTests(ServerCase):
         request(400, 125)
         check_cache(0xabcd)
 
+    def test_environment_and_cli_precedence(self):
+        self.start("--SERVER_SIZE", "2", settings={"CLIENT_HOST": "", "SERVER_SIZE": "1"})
+        reader = self.connect()
+        reader.sendall(frame(1, read(1, 1)) + frame(2, read(2, 1)))
+        self.check_reply(reader, 1, bytes([3, 2, 0, 0]))
+        self.check_reply(reader, 2, bytes([131, 2]))
+
     def test_invalid_options(self):
         for options in [("--client-baseaddr", "65535", "--client-size", "2"),
                         ("--client-size", "131"), ("--client-port", "0"),
                         ("--client-interval-ms", "0"), ("--client-baseaddr", "-1")]:
-            result = subprocess.run([SERVER, "--size", "130", *options],
+            result = subprocess.run([SERVER, "--server-size", "130", *options], env=ENV,
                                     stderr=subprocess.PIPE, timeout=2)
             self.assertEqual(result.returncode, 2)
 

@@ -1,5 +1,5 @@
-#ifndef RELAY_CLIENT_H
-#define RELAY_CLIENT_H
+#ifndef __CLIENT_H__
+#define __CLIENT_H__
 
 struct client_config {
     const char *host, *port;

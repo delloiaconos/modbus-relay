@@ -1,5 +1,5 @@
-#ifndef RELAY_CACHE_H
-#define RELAY_CACHE_H
+#ifndef __CACHE_H__
+#define __CACHE_H__
 
 #include <stdint.h>
 

@@ -2,6 +2,7 @@ import socket
 from pathlib import Path
 import struct
 import subprocess
+import time
 import unittest
 
 SERVER = "./modbus-realy-server"
@@ -25,14 +26,14 @@ def receive(sock, size):
     return bytes(data)
 
 
-class ServerTests(unittest.TestCase):
-    def setUp(self):
+class ServerCase(unittest.TestCase):
+    def start(self, *options):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.address = probe.getsockname()
         self.process = subprocess.Popen(
             [SERVER, "--host", self.address[0], "--port", str(self.address[1]),
-             "--size", "130"], stderr=subprocess.PIPE)
+             "--size", "130", *options], stderr=subprocess.PIPE)
         self.addCleanup(self.stop)
         self.assertIn(b"Listening", self.process.stderr.readline())
 
@@ -49,6 +50,69 @@ class ServerTests(unittest.TestCase):
     def check_reply(self, sock, tx, pdu):
         expected = frame(tx, pdu)
         self.assertEqual(receive(sock, len(expected)), expected)
+
+
+class PollingTests(ServerCase):
+    def test_polling(self):
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(3)
+        self.start("--CLIENT_HOST", "127.0.0.1", "--client-port",
+                   str(listener.getsockname()[1]), "--client-baseaddr", "400",
+                   "--client-size", "127", "--client-interval-ms", "150")
+        reader = self.connect()
+        other = self.connect()
+
+        def accept():
+            conn, _ = listener.accept()
+            self.addCleanup(conn.close)
+            conn.settimeout(3)
+            return conn
+
+        def request(start, count):
+            data = receive(device, 12)
+            self.assertEqual(data[7:], read(start, count))
+            return data[:4] + struct.pack(">HBBB", 3 + count * 2, data[6], 3, count * 2)
+
+        def check_cache(value):
+            for sock, fc in [(reader, 3), (other, 4)]:
+                sock.sendall(frame(8, read(124, 4, fc)))
+                self.check_reply(sock, 8, bytes([fc, 8]) + struct.pack(">4H", value, value, value, 0))
+
+        device = accept()
+        first = request(400, 125)
+        started = time.monotonic()
+        device.sendall(first + b"\x12\x34" * 125)
+        last = request(525, 2)
+        check_cache(0)
+        device.sendall(last + b"\x12\x34" * 2)
+        first = request(400, 125)
+        self.assertGreater(time.monotonic() - started, 0.09)
+        device.sendall(first + b"\xab\xcd" * 125)
+        request(525, 2)
+        check_cache(0x1234)
+        device.close()
+        device = accept()
+        check_cache(0x1234)
+        device.sendall(request(400, 125) + b"\xab\xcd" * 125)
+        device.sendall(request(525, 2) + b"\xab\xcd" * 2)
+        request(400, 125)
+        check_cache(0xabcd)
+
+    def test_invalid_options(self):
+        for options in [("--client-baseaddr", "65535", "--client-size", "2"),
+                        ("--client-size", "131"), ("--client-port", "0"),
+                        ("--client-interval-ms", "0"), ("--client-baseaddr", "-1")]:
+            result = subprocess.run([SERVER, "--size", "130", *options],
+                                    stderr=subprocess.PIPE, timeout=2)
+            self.assertEqual(result.returncode, 2)
+
+
+class ServerTests(ServerCase):
+    def setUp(self):
+        self.start()
 
     def test_fragmented_and_pipelined(self):
         slow = self.connect()

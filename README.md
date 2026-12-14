@@ -29,11 +29,39 @@ The example shows the defaults. `--host` sets the local bind address,
 Each connection has a dedicated worker thread and libmodbus context.
 Up to 256 clients can read the same block using function 03 (holding
 registers) or 04 (input registers), up to 125 registers per request.
-All unit IDs share the block. The standalone server initializes it to zero
-and does not yet poll a device. Writes and other unsupported functions
+All unit IDs share the block. Writes and other unsupported functions
 return exception 01 (Illegal Function) and leave the block unchanged.
 
 Run `make test` in the server directory to run the TCP tests with Python 3.
+
+## Device polling
+
+Set `--client-host` to enable polling. This example reads holding registers
+400–599 from the device every two seconds and serves them at local addresses
+0–199. Addresses are zero-based.
+
+```sh
+./modbus-realy-server --size 200 --client-host 192.0.2.10 --client-port 502 \
+  --client-baseaddr 400 --client-size 200 --client-interval-ms 2000
+```
+
+| CLI option | Docker variable | Default |
+| --- | --- | --- |
+| `--client-host` | `CLIENT_HOST` | Empty, polling disabled |
+| `--client-port` | `CLIENT_PORT` | 502 |
+| `--client-baseaddr` | `CLIENT_BASEADDR` | 0 |
+| `--client-size` | `CLIENT_SIZE` | Server size |
+| `--client-interval-ms` | `CLIENT_INTERVAL_MS` | 1000 ms |
+
+Uppercase CLI aliases such as `--CLIENT_HOST` also work. The device block
+must fit in the local server and end at or before address 65535. The interval
+accepts 1–86400000 ms and measures time between poll starts. Polls never overlap.
+
+One worker reuses a single TCP connection and reads up to 125 registers per
+FC03 request. The cache starts at zero and updates only after a complete poll.
+Unused local registers stay zero. On failure, the relay logs the error, keeps
+serving the last complete block and retries after one interval. Downstream
+reads do not indicate whether the data is stale.
 
 ## Docker
 

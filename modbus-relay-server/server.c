@@ -9,12 +9,95 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { MAX_CLIENTS = 256, MBAP_LENGTH = 7 };
 
 static sem_t slots;
-static modbus_mapping_t registers;
+static uint16_t *cache;
+static int capacity;
+
+static pthread_mutex_t cache_lock = PTHREAD_MUTEX_INITIALIZER;
+
+struct upstream {
+    const char *host, *port;
+    int base, size, interval_ms;
+    uint16_t *pending;
+    modbus_t *ctx;
+};
+
+static int refresh(struct upstream *device)
+{
+    for (int offset = 0; offset < device->size; ) {
+        int n = device->size - offset;
+        if (n > MODBUS_MAX_READ_REGISTERS)
+            n = MODBUS_MAX_READ_REGISTERS;
+        if (modbus_read_registers(device->ctx, device->base + offset, n,
+                                  device->pending + offset) != n)
+            return -1;
+        offset += n;
+    }
+
+    // Publish only after every chunk has arrived.
+    pthread_mutex_lock(&cache_lock);
+    memcpy(cache, device->pending, device->size * sizeof(uint16_t));
+    pthread_mutex_unlock(&cache_lock);
+    return 0;
+}
+
+static void *poll_device(void *arg)
+{
+    struct upstream *device = arg;
+    int connected = 0, failed = 0;
+    for (;;) {
+        struct timespec next;
+        clock_gettime(CLOCK_MONOTONIC, &next);
+        if (!connected)
+            connected = modbus_connect(device->ctx) == 0;
+        if (!connected || refresh(device) < 0) {
+            if (!failed)
+                fprintf(stderr, "Polling %s:%s failed: %s. Retrying.\n",
+                        device->host, device->port, modbus_strerror(errno));
+            failed = 1;
+            if (connected)
+                modbus_close(device->ctx);
+            connected = 0;
+            clock_gettime(CLOCK_MONOTONIC, &next);
+        } else if (failed) {
+            fprintf(stderr, "Device polling resumed.\n");
+            failed = 0;
+        }
+        next.tv_sec += device->interval_ms / 1000;
+        next.tv_nsec += (device->interval_ms % 1000) * 1000000L;
+        if (next.tv_nsec >= 1000000000L) {
+            next.tv_sec++;
+            next.tv_nsec -= 1000000000L;
+        }
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL) == EINTR)
+            continue;
+    }
+    return NULL;
+}
+
+static int start_polling(struct upstream *device)
+{
+    device->pending = calloc(device->size, sizeof(uint16_t));
+    device->ctx = modbus_new_tcp_pi(device->host, device->port);
+    if (!device->pending || !device->ctx) {
+        perror("Upstream setup");
+        return -1;
+    }
+    modbus_set_response_timeout(device->ctx, 5, 0);
+    pthread_t thread;
+    int error = pthread_create(&thread, NULL, poll_device, device);
+    if (error) {
+        fprintf(stderr, "Polling thread creation failed: %s\n", strerror(error));
+        return -1;
+    }
+    pthread_detach(thread);
+    return 0;
+}
 
 // Frame by MBAP length so even unsupported functions consume exactly one
 // request and truncated read PDUs cannot consume the next pipelined header.
@@ -47,10 +130,20 @@ static int respond(modbus_t *ctx, const uint8_t *request, int length)
     if (count < 1 || count > MODBUS_MAX_READ_REGISTERS)
         return modbus_reply_exception(ctx, request, MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE);
     int start = MODBUS_GET_INT16_FROM_INT8(request, MBAP_LENGTH + 1);
-    if (start + count > registers.nb_registers)
+    if (start + count > capacity)
         return modbus_reply_exception(ctx, request, MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS);
 
-    return modbus_reply(ctx, request, length, &registers);
+    // Never hold the cache lock while sending to a potentially slow reader.
+    uint16_t values[MODBUS_MAX_READ_REGISTERS];
+    pthread_mutex_lock(&cache_lock);
+    memcpy(values, cache + start, count * sizeof(uint16_t));
+    pthread_mutex_unlock(&cache_lock);
+    modbus_mapping_t snapshot = {
+        .start_registers = start, .nb_registers = count, .tab_registers = values,
+        .start_input_registers = start, .nb_input_registers = count,
+        .tab_input_registers = values
+    };
+    return modbus_reply(ctx, request, length, &snapshot);
 }
 
 static void *serve_client(void *arg)
@@ -116,22 +209,34 @@ static void serve(int listener, const char *host, const char *port)
     pthread_attr_destroy(&attr);
 }
 
-static unsigned number(const char *s, unsigned limit)
+static int number(const char *s, int limit)
 {
     if (!*s || s[strspn(s, "0123456789")])
-        return 0;
+        return -1;
     unsigned long value = strtoul(s, NULL, 10);
-    return value <= limit ? (unsigned)value : 0;
+    return value <= (unsigned long)limit ? (int)value : -1;
 }
 
 int main(int argc, char **argv)
 {
     const char *host = "127.0.0.1", *port = "1502";
-    unsigned count = 1024;
+    int count = 1024;
+    static struct upstream device = { .host = "", .port = "502", .interval_ms = 1000 };
+    enum { CLIENT_HOST = 256, CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS };
     static const struct option options[] = {
         {"host", required_argument, NULL, 'H'},
         {"port", required_argument, NULL, 'p'},
         {"size", required_argument, NULL, 's'},
+        {"client-host", required_argument, NULL, CLIENT_HOST},
+        {"CLIENT_HOST", required_argument, NULL, CLIENT_HOST},
+        {"client-port", required_argument, NULL, CLIENT_PORT},
+        {"CLIENT_PORT", required_argument, NULL, CLIENT_PORT},
+        {"client-baseaddr", required_argument, NULL, CLIENT_BASEADDR},
+        {"CLIENT_BASEADDR", required_argument, NULL, CLIENT_BASEADDR},
+        {"client-size", required_argument, NULL, CLIENT_SIZE},
+        {"CLIENT_SIZE", required_argument, NULL, CLIENT_SIZE},
+        {"client-interval-ms", required_argument, NULL, CLIENT_INTERVAL_MS},
+        {"CLIENT_INTERVAL_MS", required_argument, NULL, CLIENT_INTERVAL_MS},
         {"help", no_argument, NULL, 'h'},
         {0}
     };
@@ -141,14 +246,30 @@ int main(int argc, char **argv)
         case 'H': host = optarg; break;
         case 'p': port = optarg; break;
         case 's': count = number(optarg, 65536); break;
+        case CLIENT_HOST: device.host = optarg; break;
+        case CLIENT_PORT: device.port = optarg; break;
+        case CLIENT_BASEADDR: device.base = number(optarg, 65535); break;
+        case CLIENT_SIZE:
+            device.size = number(optarg, 65536);
+            if (device.size < 1)
+                goto usage;
+            break;
+        case CLIENT_INTERVAL_MS: device.interval_ms = number(optarg, 86400000); break;
         default: goto usage;
         }
     }
-    if (optind != argc || !*host || !number(port, 65535) || !count) {
+    if (!device.size)
+        device.size = count;
+    if (optind != argc || !*host || number(port, 65535) < 1 || count < 1 ||
+        number(device.port, 65535) < 1 || device.base < 0 || device.interval_ms < 1 ||
+        device.size > count || device.base + device.size > 65536) {
 usage:
         fprintf(opt == 'h' ? stdout : stderr,
                 "Usage: %s [-H|--host HOST] [-p|--port 1..65535] "
                 "[-s|--size 1..65536]\n"
+                "  [--client-host HOST] [--client-port 502] [--client-baseaddr 0]\n"
+                "  [--client-size SIZE] [--client-interval-ms 1000]\n"
+                "Polling requires a client host. Client size defaults to server size.\n"
                 "Defaults: 127.0.0.1, port 1502, 1024 registers\n", argv[0]);
         return opt == 'h' ? 0 : 2;
     }
@@ -158,13 +279,12 @@ usage:
         return 1;
     }
     // Both function codes read the same process-lifetime storage.
-    registers.tab_registers = calloc(count, sizeof(uint16_t));
-    if (!registers.tab_registers) {
+    cache = calloc(count, sizeof(uint16_t));
+    if (!cache) {
         perror("calloc");
         return 1;
     }
-    registers.tab_input_registers = registers.tab_registers;
-    registers.nb_input_registers = registers.nb_registers = (int)count;
+    capacity = count;
 
     signal(SIGPIPE, SIG_IGN);
     modbus_t *ctx = modbus_new_tcp_pi(host, port);
@@ -179,7 +299,11 @@ usage:
         return 1;
     }
     modbus_free(ctx);
-    fprintf(stderr, "Listening on %s port %s (%u registers)\n", host, port, count);
+    if (*device.host && start_polling(&device) < 0) {
+        close(listener);
+        return 1;
+    }
+    fprintf(stderr, "Listening on %s port %s (%d registers)\n", host, port, count);
     serve(listener, host, port);
     close(listener);
     return 1;

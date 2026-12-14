@@ -4,3 +4,4 @@ modbus-relay-server/*
 !modbus-relay-server/Makefile
 !modbus-relay-server/src/
 !modbus-relay-server/include/
+!modbus-relay-server/test_server.py

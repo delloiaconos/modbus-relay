@@ -28,9 +28,13 @@ The example shows the defaults. `--server-host` sets the local bind address,
 
 The server reads `SERVER_HOST`, `SERVER_PORT`, `SERVER_SIZE` and the
 `CLIENT_` environment variables below both on Linux and in Docker.
-Command-line arguments override environment variables. Uppercase options
-such as `--SERVER_HOST` and `--CLIENT_HOST` also work. For existing Docker
-deployments, rename `HOST`, `PORT` and `SIZE` to their `SERVER_` equivalents.
+Use lowercase command-line options and uppercase environment variables.
+For each setting, a command-line argument takes priority over a nonempty
+environment variable. Unset or empty variables use the default. For example,
+`SERVER_SIZE=100 ./modbus-realy-server --server-size 200` serves 200 registers.
+
+For existing Docker deployments, rename `HOST`, `PORT` and `SIZE` to their
+`SERVER_` equivalents.
 
 Each connection has a dedicated worker thread and libmodbus context.
 Up to 256 clients can read the same block using function 03 (holding

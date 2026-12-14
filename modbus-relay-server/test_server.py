@@ -69,9 +69,12 @@ class PollingTests(ServerCase):
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(3)
-        self.start("--CLIENT_HOST", "127.0.0.1", "--client-port",
+        self.start("--client-host", "127.0.0.1", "--client-port",
                    str(listener.getsockname()[1]), "--client-baseaddr", "400",
-                   "--client-size", "127", "--client-interval-ms", "150")
+                   "--client-size", "127", "--client-interval-ms", "150",
+                   settings={"CLIENT_HOST": "invalid.invalid", "CLIENT_PORT": "0",
+                             "CLIENT_BASEADDR": "0", "CLIENT_SIZE": "1",
+                             "CLIENT_INTERVAL_MS": "0"})
         reader = self.connect()
         other = self.connect()
 
@@ -112,11 +115,27 @@ class PollingTests(ServerCase):
         check_cache(0xabcd)
 
     def test_environment_and_cli_precedence(self):
-        self.start("--SERVER_SIZE", "2", settings={"CLIENT_HOST": "", "SERVER_SIZE": "1"})
+        self.start("--server-size", "2", settings={"CLIENT_HOST": "", "SERVER_SIZE": "1"})
         reader = self.connect()
         reader.sendall(frame(1, read(1, 1)) + frame(2, read(2, 1)))
         self.check_reply(reader, 1, bytes([3, 2, 0, 0]))
         self.check_reply(reader, 2, bytes([131, 2]))
+
+    def test_empty_environment_uses_defaults(self):
+        self.start(settings={"SERVER_SIZE": "", "CLIENT_SIZE": "", "CLIENT_HOST": ""})
+        reader = self.connect()
+        reader.sendall(frame(1, read(1023, 1)) + frame(2, read(1024, 1)))
+        self.check_reply(reader, 1, bytes([3, 2, 0, 0]))
+        self.check_reply(reader, 2, bytes([131, 2]))
+
+    def test_uppercase_options_rejected(self):
+        for option in ("-H", "--SERVER_HOST", "--SERVER_PORT", "--SERVER_SIZE",
+                       "--CLIENT_HOST", "--CLIENT_PORT", "--CLIENT_BASEADDR",
+                       "--CLIENT_SIZE", "--CLIENT_INTERVAL_MS"):
+            with self.subTest(option=option):
+                result = subprocess.run([SERVER, option, "1", "--help"], env=ENV,
+                                        capture_output=True, timeout=2)
+                self.assertEqual(result.returncode, 2)
 
     def test_invalid_options(self):
         for options in [("--client-baseaddr", "65535", "--client-size", "2"),

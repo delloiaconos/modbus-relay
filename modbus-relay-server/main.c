@@ -35,34 +35,26 @@ int main(int argc, char **argv)
     device.port = setting("CLIENT_PORT", "502");
     device.base = number(setting("CLIENT_BASEADDR", "0"), 65535);
     device.interval_ms = number(setting("CLIENT_INTERVAL_MS", "1000"), 86400000);
-    enum { CLIENT_HOST = 256, CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS };
+    enum { SERVER_HOST = 256, CLIENT_HOST, CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS };
     static const struct option options[] = {
-        {"server-host", required_argument, NULL, 'H'},
-        {"SERVER_HOST", required_argument, NULL, 'H'},
-        {"host", required_argument, NULL, 'H'},
+        {"server-host", required_argument, NULL, SERVER_HOST},
+        {"host", required_argument, NULL, SERVER_HOST},
         {"server-port", required_argument, NULL, 'p'},
-        {"SERVER_PORT", required_argument, NULL, 'p'},
         {"port", required_argument, NULL, 'p'},
         {"server-size", required_argument, NULL, 's'},
-        {"SERVER_SIZE", required_argument, NULL, 's'},
         {"size", required_argument, NULL, 's'},
         {"client-host", required_argument, NULL, CLIENT_HOST},
-        {"CLIENT_HOST", required_argument, NULL, CLIENT_HOST},
         {"client-port", required_argument, NULL, CLIENT_PORT},
-        {"CLIENT_PORT", required_argument, NULL, CLIENT_PORT},
         {"client-baseaddr", required_argument, NULL, CLIENT_BASEADDR},
-        {"CLIENT_BASEADDR", required_argument, NULL, CLIENT_BASEADDR},
         {"client-size", required_argument, NULL, CLIENT_SIZE},
-        {"CLIENT_SIZE", required_argument, NULL, CLIENT_SIZE},
         {"client-interval-ms", required_argument, NULL, CLIENT_INTERVAL_MS},
-        {"CLIENT_INTERVAL_MS", required_argument, NULL, CLIENT_INTERVAL_MS},
         {"help", no_argument, NULL, 'h'},
         {0}
     };
     int opt;
-    while ((opt = getopt_long(argc, argv, "H:p:s:h", options, NULL)) != -1) {
+    while ((opt = getopt_long(argc, argv, "p:s:h", options, NULL)) != -1) {
         switch (opt) {
-        case 'H': host = optarg; break;
+        case SERVER_HOST: host = optarg; break;
         case 'p': port = optarg; break;
         case 's': size = optarg; break;
         case CLIENT_HOST: device.host = optarg; break;
@@ -80,11 +72,12 @@ int main(int argc, char **argv)
         device.size < 1 || device.size > count || device.base + device.size > 65536) {
 usage:
         fprintf(opt == 'h' ? stdout : stderr,
-                "Usage: %s [-H|--server-host HOST] [-p|--server-port 1..65535] "
+                "Usage: %s [--server-host HOST] [-p|--server-port 1..65535] "
                 "[-s|--server-size 1..65536]\n"
                 "  [--client-host HOST] [--client-port 502] [--client-baseaddr 0]\n"
                 "  [--client-size SIZE] [--client-interval-ms 1000]\n"
                 "Polling requires a client host. Client size defaults to server size.\n"
+                "CLI options override nonempty environment variables and defaults.\n"
                 "Environment: SERVER_HOST, SERVER_PORT, SERVER_SIZE, CLIENT_HOST,\n"
                 "  CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS\n"
                 "Defaults: 127.0.0.1, port 1502, 1024 registers\n", argv[0]);

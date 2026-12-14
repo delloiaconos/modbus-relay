@@ -121,6 +121,17 @@ class PollingTests(ServerCase):
         self.check_reply(reader, 1, bytes([3, 2, 0, 0]))
         self.check_reply(reader, 2, bytes([131, 2]))
 
+    def test_short_server_options(self):
+        self.start("-s", "2", settings={"SERVER_SIZE": "1"})
+        reader = self.connect()
+        reader.sendall(frame(1, read(1, 1)))
+        self.check_reply(reader, 1, bytes([3, 2, 0, 0]))
+
+        # An invalid CLI port must override the valid environment value.
+        result = subprocess.run([SERVER, "-p", "0"], env={**ENV, "SERVER_PORT": "1502"},
+                                capture_output=True, timeout=2)
+        self.assertEqual(result.returncode, 2)
+
     def test_empty_environment_uses_defaults(self):
         self.start(settings={"SERVER_SIZE": "", "CLIENT_SIZE": "", "CLIENT_HOST": ""})
         reader = self.connect()
@@ -128,8 +139,9 @@ class PollingTests(ServerCase):
         self.check_reply(reader, 1, bytes([3, 2, 0, 0]))
         self.check_reply(reader, 2, bytes([131, 2]))
 
-    def test_uppercase_options_rejected(self):
-        for option in ("-H", "--SERVER_HOST", "--SERVER_PORT", "--SERVER_SIZE",
+    def test_removed_options_rejected(self):
+        for option in ("--host", "--port", "--size",
+                       "-H", "--SERVER_HOST", "--SERVER_PORT", "--SERVER_SIZE",
                        "--CLIENT_HOST", "--CLIENT_PORT", "--CLIENT_BASEADDR",
                        "--CLIENT_SIZE", "--CLIENT_INTERVAL_MS"):
             with self.subTest(option=option):

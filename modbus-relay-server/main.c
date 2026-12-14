@@ -35,14 +35,20 @@ int main(int argc, char **argv)
     device.port = setting("CLIENT_PORT", "502");
     device.base = number(setting("CLIENT_BASEADDR", "0"), 65535);
     device.interval_ms = number(setting("CLIENT_INTERVAL_MS", "1000"), 86400000);
-    enum { SERVER_HOST = 256, CLIENT_HOST, CLIENT_PORT, CLIENT_BASEADDR, CLIENT_SIZE, CLIENT_INTERVAL_MS };
+    enum {
+        SERVER_PORT = 'p',
+        SERVER_SIZE = 's',
+        SERVER_HOST = 256,
+        CLIENT_HOST,
+        CLIENT_PORT,
+        CLIENT_BASEADDR,
+        CLIENT_SIZE,
+        CLIENT_INTERVAL_MS
+    };
     static const struct option options[] = {
         {"server-host", required_argument, NULL, SERVER_HOST},
-        {"host", required_argument, NULL, SERVER_HOST},
-        {"server-port", required_argument, NULL, 'p'},
-        {"port", required_argument, NULL, 'p'},
-        {"server-size", required_argument, NULL, 's'},
-        {"size", required_argument, NULL, 's'},
+        {"server-port", required_argument, NULL, SERVER_PORT},
+        {"server-size", required_argument, NULL, SERVER_SIZE},
         {"client-host", required_argument, NULL, CLIENT_HOST},
         {"client-port", required_argument, NULL, CLIENT_PORT},
         {"client-baseaddr", required_argument, NULL, CLIENT_BASEADDR},
@@ -55,8 +61,8 @@ int main(int argc, char **argv)
     while ((opt = getopt_long(argc, argv, "p:s:h", options, NULL)) != -1) {
         switch (opt) {
         case SERVER_HOST: host = optarg; break;
-        case 'p': port = optarg; break;
-        case 's': size = optarg; break;
+        case SERVER_PORT: port = optarg; break;
+        case SERVER_SIZE: size = optarg; break;
         case CLIENT_HOST: device.host = optarg; break;
         case CLIENT_PORT: device.port = optarg; break;
         case CLIENT_BASEADDR: device.base = number(optarg, 65535); break;

@@ -2,5 +2,5 @@
 !modbus-relay-server/
 modbus-relay-server/*
 !modbus-relay-server/Makefile
-!modbus-relay-server/*.c
-!modbus-relay-server/*.h
+!modbus-relay-server/src/
+!modbus-relay-server/include/

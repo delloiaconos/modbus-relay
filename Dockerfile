@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
-COPY modbus-relay-server/Makefile modbus-relay-server/server.c ./
+COPY modbus-relay-server/Makefile modbus-relay-server/*.c modbus-relay-server/*.h ./
 RUN make
 
 FROM ubuntu:22.04
